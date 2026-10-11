@@ -422,7 +422,7 @@ public:
                     query.start_timestamp_ms(),
                     query.end_timestamp_ms(),
                     query.matchers(),
-                    query.hints());
+                    query.has_hints() ? &query.hints() : nullptr);
             }
 
 #    if 0

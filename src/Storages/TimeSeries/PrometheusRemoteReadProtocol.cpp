@@ -230,9 +230,16 @@ void PrometheusRemoteReadProtocol::readTimeSeries(google::protobuf::RepeatedPtrF
                                                   Int64 start_timestamp_ms,
                                                   Int64 end_timestamp_ms,
                                                   const google::protobuf::RepeatedPtrField<prometheus::LabelMatcher> & label_matcher,
-                                                  const prometheus::ReadHints &)
+                                                  const prometheus::ReadHints * read_hints)
 {
     out_time_series.Clear();
+
+    /// Like Prometheus, read only the samples inside the time range of the hints.
+    if (read_hints)
+    {
+        start_timestamp_ms = std::max(start_timestamp_ms, read_hints->start_ms());
+        end_timestamp_ms = std::min(end_timestamp_ms, read_hints->end_ms());
+    }
 
     auto time_series_storage_id = time_series_storage->getStorageID();
 

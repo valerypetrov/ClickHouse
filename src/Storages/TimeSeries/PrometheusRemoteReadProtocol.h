@@ -25,7 +25,7 @@ public:
                         Int64 start_timestamp_ms,
                         Int64 end_timestamp_ms,
                         const google::protobuf::RepeatedPtrField<prometheus::LabelMatcher> & label_matcher,
-                        const prometheus::ReadHints & read_hints);
+                        const prometheus::ReadHints * read_hints);
 
 private:
     std::shared_ptr<const StorageTimeSeries> time_series_storage;

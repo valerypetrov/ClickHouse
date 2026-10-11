@@ -164,6 +164,49 @@ def test_remote_read_big_data():
     assert len(read_response.results[0].timeseries[0].samples) == 75000
 
 
+def test_remote_read_hints():
+    start_time = 1724117000
+    count = 100
+    time_series = []
+    for i in range(0, count):
+        time_series.append(({"__name__": "hints_data"}, {start_time + i: float(i)}))
+    protobuf = convert_time_series_to_protobuf(time_series)
+    send_protobuf_to_remote_write(node.ip_address, 9093, "/write", protobuf)
+
+    def read_timestamps(hints_start=None, hints_end=None):
+        read_request = convert_read_request_to_protobuf(
+            "^hints_data$", start_time, start_time + count
+        )
+        if hints_start is not None:
+            read_request.queries[0].hints.start_ms = hints_start * 1000
+            read_request.queries[0].hints.end_ms = hints_end * 1000
+        read_response = receive_protobuf_from_remote_read(
+            node.ip_address, 9093, "read_auth_ok", read_request
+        )
+        assert len(read_response.results) == 1
+        return [
+            sample.timestamp // 1000
+            for series in read_response.results[0].timeseries
+            for sample in series.samples
+        ]
+
+    # Without hints the whole query range is read.
+    assert read_timestamps() == list(range(start_time, start_time + count))
+
+    # Hints narrower than the query range limit the samples.
+    assert read_timestamps(start_time + 10, start_time + 19) == list(
+        range(start_time + 10, start_time + 20)
+    )
+
+    # Hints wider than the query range do not extend it.
+    assert read_timestamps(start_time - 1000, start_time + 1000) == list(
+        range(start_time, start_time + count)
+    )
+
+    # Hints outside the query range select nothing.
+    assert read_timestamps(start_time + 500, start_time + 600) == []
+
+
 def test_remote_write_zstd():
     start_time = 1724116000
     count = 100
