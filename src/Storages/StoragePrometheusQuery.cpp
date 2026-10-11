@@ -220,6 +220,7 @@ void StoragePrometheusQuery::readImpl(
     size_t /* num_streams */)
 {
     const auto & time_series_storage_id = config.evaluation_settings.time_series_storage_id;
+    auto evaluation_settings = config.evaluation_settings;
     /// The shard-local tables' versions are checked by the selector on each shard.
     if (!config.evaluation_settings.distributed)
         checkTimeSeriesVersionSupportedByPromQL(
@@ -234,10 +235,12 @@ void StoragePrometheusQuery::readImpl(
             throw Exception(
                 ErrorCodes::UNEXPECTED_TABLE_ENGINE, "Table {} is no longer a Distributed table", time_series_storage_id.getNameForLogs());
         checkPrometheusQueryDistributedRead(*time_series_storage, *distributed_target, context);
+        /// Read the target just checked: the wrapper may point elsewhere since this table was created.
+        evaluation_settings.distributed = distributed_target;
     }
 
     LOG_INFO(log, "Building SQL to evaluate promql: {}", *config.promql_query);
-    PrometheusQueryToSQL::Converter converter{config.promql_query, config.evaluation_settings};
+    PrometheusQueryToSQL::Converter converter{config.promql_query, evaluation_settings};
     ASTPtr select_query = converter.getSQL();
 
     LOG_INFO(log, "Will execute query:\n{}", select_query->formatForLogging());
