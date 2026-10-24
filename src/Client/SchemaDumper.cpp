@@ -2906,7 +2906,13 @@ String nameTokens(const IAST & ast, const IAST * skip, bool with_types, std::vec
             else if (validated_types)
                 for (const auto & child : parsed->children)
                     if (const auto * column = child->as<ASTColumnDeclaration>(); column && column->getType())
-                        validated_types->push_back(column->getType());
+                    {
+                        /// A `NULL` modifier makes the column `Nullable`, which is the type the runtime validates.
+                        ASTPtr type = column->getType();
+                        if (column->null_modifier.value_or(false))
+                            type = makeASTDataType("Nullable", type->clone());
+                        validated_types->push_back(type);
+                    }
         }
         catch (const Exception &) // NOLINT(bugprone-empty-catch)
         {
@@ -2916,6 +2922,16 @@ String nameTokens(const IAST & ast, const IAST * skip, bool with_types, std::vec
     {
         if (const auto * table_expression = node.as<ASTTableExpression>(); table_expression && table_expression->table_function)
             table_functions.insert(table_expression->table_function.get());
+        else if (const auto * storage = node.as<ASTStorage>(); storage && storage->engine && storage->engine->arguments
+                 && storage->engine->arguments->children.size() >= 2
+                 && (equalsCaseInsensitive(storage->engine->name, "Remote") || equalsCaseInsensitive(storage->engine->name, "RemoteSecure")))
+        {
+            /// `Remote` builds its nested table function at CREATE, so that function's structure is validated too.
+            const auto & nested = storage->engine->arguments->children[1];
+            if (const auto * nested_function = nested->as<ASTFunction>();
+                nested_function && TableFunctionFactory::instance().isTableFunctionName(nested_function->name))
+                table_functions.insert(nested.get());
+        }
         else if (const auto * function = node.as<ASTFunction>())
         {
             /// A table function such as `fuzzQuery` or `timeSeriesData` reads none of these gates.

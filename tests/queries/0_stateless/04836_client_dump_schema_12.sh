@@ -65,6 +65,13 @@ round_trip codec_setting "
     CREATE DATABASE d;
     CREATE TABLE d.t (x UInt64) ENGINE = MergeTree ORDER BY x SETTINGS default_compression_codec = 'ZXC';" d
 
+# `Remote` validates the structure of its nested table function at CREATE, including a `NULL` modifier.
+round_trip remote_structure_gates "
+    SET allow_suspicious_low_cardinality_types = 1;
+    CREATE DATABASE d;
+    CREATE TABLE d.r (y String) ENGINE = Remote('127.0.0.1', format(JSONEachRow, 'x LowCardinality(UInt64)', '{\"x\":1}'));
+    CREATE TABLE d.n (y String) ENGINE = Remote('127.0.0.1', format(JSONEachRow, 'x Tuple(a UInt8) NULL', '{\"x\":null}'));" d
+
 # clickhouse-local shows its own `default` as `Overlay`, which is not reported.
 round_trip default_engine "
     CREATE TABLE default.t (x UInt8) ENGINE = MergeTree ORDER BY x;" default
