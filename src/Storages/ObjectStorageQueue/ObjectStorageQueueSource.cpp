@@ -77,6 +77,7 @@ namespace FailPoints
     extern const char object_storage_queue_fail_commit_after_success[];
     extern const char object_storage_queue_cancel_in_generate[];
     extern const char object_storage_queue_sleep_in_generate[];
+    extern const char object_storage_queue_pause_after_listing[];
     extern const char object_storage_queue_fail_tags_fetch[];
 }
 
@@ -298,6 +299,9 @@ ObjectStorageQueueSource::FileIterator::next()
 
             /// Filter out files which we know we would not need to process.
             filterProcessableFiles(new_batch);
+
+            if (!new_batch.empty())
+                FailPointInjection::pauseFailPoint(FailPoints::object_storage_queue_pause_after_listing);
 
             LOG_TEST(log, "Filtered processed and failed files: {} -> {}", previous_size, new_batch.size());
 
