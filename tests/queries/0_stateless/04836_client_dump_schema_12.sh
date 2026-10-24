@@ -116,6 +116,33 @@ baseline=$udf_seconds
 udf_dump "(SELECT sum(sleepEachRow(1)) FROM numbers(10) SETTINGS max_block_size = 1)"
 echo "udf_probe: rc=$udf_rc $([ $(( udf_seconds - baseline )) -ge 8 ] && echo 'ran the function body' || echo 'did not run the function body')"
 
+# The probes must keep an ordinary view a table: an inlined view runs its scalar subquery on the source.
+view_dump() {
+    rm -rf "$work/src"
+    $CLICKHOUSE_LOCAL --path "$work/src" -n -q "
+        CREATE DATABASE d;
+        CREATE VIEW d.v AS SELECT number AS x, $1 AS s FROM numbers(1);
+        CREATE TABLE d.dst (x UInt64, s UInt64) ENGINE = MergeTree ORDER BY x;
+        CREATE MATERIALIZED VIEW d.mv TO d.dst AS SELECT x, s FROM d.v GROUP BY x, s $2;"
+    local start
+    start=$(date +%s)
+    $CLICKHOUSE_LOCAL --path "$work/src" ${3:+"$3"} --dump-schema d > "$work/view.sql" 2>/dev/null
+    view_rc=$?
+    view_seconds=$(( $(date +%s) - start ))
+}
+for variant in session stored; do
+    clause=""
+    option="--analyzer_inline_views=1"
+    if [ "$variant" = stored ]; then
+        clause="SETTINGS analyzer_inline_views = 1"
+        option=""
+    fi
+    view_dump 0 "$clause" "$option"
+    baseline=$view_seconds
+    view_dump "(SELECT sum(sleepEachRow(1)) FROM numbers(10) SETTINGS max_block_size = 1)" "$clause" "$option"
+    echo "view_probe_$variant: rc=$view_rc $([ $(( view_seconds - baseline )) -ge 8 ] && echo 'ran the view body' || echo 'did not run the view body')"
+done
+
 # The table sorts before the TimeSeries table its PromQL table function reads at CREATE.
 rm -rf "$work/src" "$work/dst"
 $CLICKHOUSE_LOCAL --path "$work/src" -n -q "

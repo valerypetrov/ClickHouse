@@ -4362,8 +4362,14 @@ void dumpDatabaseSchema(
     const std::vector<String> user_defined_function_names = fetchStringColumn(connection, timeouts, client_info,
         "SELECT name FROM system.functions WHERE origin != 'System'", context->getSettingsRef());
     const std::set<String> user_defined_functions(user_defined_function_names.begin(), user_defined_function_names.end());
-    const AnalyzesOnSource analyzes_on_source = [&](const String & select_query, const SettingsChanges & changes)
+    const AnalyzesOnSource analyzes_on_source = [&](const String & select_query, const SettingsChanges & gate_changes)
     {
+        /// An inlined view is analyzed with its scalar subqueries run, so the probe keeps every view a table.
+        if (select_query.contains("analyzer_inline_views"))
+            return false;
+        SettingsChanges changes = gate_changes;
+        if (settings_known_to_server.contains("analyzer_inline_views"))
+            changes.setSetting("analyzer_inline_views", Field(false));
         String query;
         /// A stored query can end with its own SETTINGS clause, so the probe changes go into that clause.
         try
