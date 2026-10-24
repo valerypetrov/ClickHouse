@@ -70,6 +70,22 @@ round_trip default_engine "
     CREATE TABLE default.t (x UInt8) ENGINE = MergeTree ORDER BY x;" default
 grep -c 'database `default` has engine' "$work/default_engine.err" || true
 
+# Another engine of `default` cannot be recreated, so the replay stops before any change unless the target's `default` has it.
+rm -rf "$work/src" "$work/dst" "$work/fs"
+mkdir -p "$work/fs"
+$CLICKHOUSE_LOCAL --path "$work/src" -n -q "
+    CREATE DATABASE default ENGINE = Filesystem('$work/fs');
+    CREATE DATABASE d;
+    CREATE TABLE d.t (x UInt8) ENGINE = Memory;" -- --default_database=main
+$CLICKHOUSE_LOCAL --path "$work/src" --dump-schema default,d -- --default_database=main > "$work/custom_default.sql" 2> "$work/custom_default.err"
+echo "custom_default: dump rc=$? warning=$(grep -c 'database `default` has engine Filesystem' "$work/custom_default.err")"
+$CLICKHOUSE_LOCAL --path "$work/dst" -n --queries-file "$work/custom_default.sql" 2>&1 | grep -o 'Code: [0-9]*' | head -1
+echo "custom_default: replay rc=${PIPESTATUS[0]} d=$($CLICKHOUSE_LOCAL --path "$work/dst" -q "SELECT count() FROM system.databases WHERE name = 'd'")"
+rm -rf "$work/dst"
+$CLICKHOUSE_LOCAL --path "$work/dst" -q "CREATE DATABASE default ENGINE = Filesystem('$work/fs')" -- --default_database=main
+$CLICKHOUSE_LOCAL --path "$work/dst" -n --queries-file "$work/custom_default.sql" -- --default_database=main 2>&1 | grep -o 'Code: [0-9]*' | head -1
+echo "custom_default: replay into the same engine rc=${PIPESTATUS[0]}"
+
 # The session's `limit` must not cut the dump's own catalog reads short.
 rm -rf "$work/src"
 $CLICKHOUSE_LOCAL --path "$work/src" -n -q "

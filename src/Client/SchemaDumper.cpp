@@ -4301,6 +4301,7 @@ void dumpDatabaseSchema(
     }
 
     std::map<String, String> create_database_query_by_db;
+    String default_engine_check;
     for (const auto & db : target_databases)
     {
         /// Backup serializes its locator as a quoted string that its CREATE path rejects.
@@ -4322,11 +4323,17 @@ void dumpDatabaseSchema(
         {
             create_database_query.front() = "CREATE DATABASE IF NOT EXISTS "
                 + create_database_query.front().substr(std::string_view("CREATE DATABASE ").size());
-            /// The replay keeps the target's own `default`, so another engine of it is not recreated.
+            /// The replay cannot change the engine of an existing `default`, so it stops before any change unless the engines match.
             /// `Overlay` is how clickhouse-local shows its own `default`.
             if (const auto & engine = database_info.at(db).engine; engine != "Atomic" && engine != "Ordinary" && engine != "Overlay")
-                err << "Warning: database `default` has engine " << engine << ", but the dump creates it with IF NOT EXISTS, "
-                    << "so a replay keeps the existing `default` of the target with its own engine.\n";
+            {
+                default_engine_check = "SELECT throwIf(countIf(engine != " + quoteString(engine) + ") > 0, "
+                    + quoteString("Database `default` of the target must have engine " + engine
+                        + " as on the source of this dump; create it with that engine before the replay")
+                    + ") FROM system.databases WHERE name = 'default' FORMAT Null;\n\n";
+                err << "Warning: database `default` has engine " << engine << ", which the dump cannot recreate, so a replay "
+                    << "stops before any change unless `default` of the target has the same engine.\n";
+            }
         }
         create_database_query_by_db.emplace(db, std::move(create_database_query.front()));
     }
@@ -4457,6 +4464,7 @@ void dumpDatabaseSchema(
             context,
             analyzes_on_source);
 
+        out << default_engine_check;
         for (const auto & db : database_create_order)
             out << create_database_query_by_db.at(db) << ";\n\n";
 
@@ -4537,6 +4545,8 @@ void dumpDatabaseSchema(
                 [&](const TableInfo & table) { return table.database == db && table.emit && table.needs_bad_select_gate; }),
             context,
             analyzes_on_source);
+        if (db == "default")
+            file << default_engine_check;
         file << create_database_query_by_db.at(db) << ";\n\nUSE " << backQuoteIfNeed(db) << ";\n\n";
         for (size_t i : order)
             if (tables[i].emit && tables[i].database == db)
