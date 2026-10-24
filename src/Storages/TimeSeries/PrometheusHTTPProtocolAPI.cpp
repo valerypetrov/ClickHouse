@@ -1,5 +1,6 @@
 #include <Storages/TimeSeries/PrometheusHTTPProtocolAPI.h>
 
+#include <Common/FailPoint.h>
 #include <Common/Hex.h>
 #include <Common/StringUtils.h>
 #include <Common/UTF8Helpers.h>
@@ -58,6 +59,11 @@ namespace ErrorCodes
 {
     extern const int BAD_ARGUMENTS;
     extern const int LOGICAL_ERROR;
+}
+
+namespace FailPoints
+{
+    extern const char prometheus_range_query_pause_before_merge[];
 }
 
 namespace Setting
@@ -537,6 +543,7 @@ void PrometheusHTTPProtocolAPI::executeRangeQueryInChunks(
         chunk_start = next_chunk_start;
     }
 
+    FailPointInjection::pauseFailPoint(FailPoints::prometheus_range_query_pause_before_merge);
     writeQueryResponseHeader(response, PrometheusQueryResultType::RANGE_VECTOR);
     auto check_time_limit = [&] { limits.checkTimeLimit(watch.elapsedNanoseconds(), OverflowMode::THROW); };
     writeQueryResponseRangeVectorChunks(response, chunks, check_time_limit);
