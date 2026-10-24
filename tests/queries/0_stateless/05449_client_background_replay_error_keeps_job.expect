@@ -1,0 +1,84 @@
+#!/usr/bin/expect -f
+# Tags: no-fasttest
+
+# `\fg` through a pager that exits early fails to write the replay. The finished job must be kept, so that it can
+# be replayed again without the pager.
+
+set basedir [file dirname $argv0]
+set basename [file tail $argv0]
+if {[info exists env(CLICKHOUSE_TMP)]} {
+    set CLICKHOUSE_TMP $env(CLICKHOUSE_TMP)
+} else {
+    set CLICKHOUSE_TMP "."
+}
+exp_internal -f $CLICKHOUSE_TMP/$basename.debuglog 0
+set history_file $CLICKHOUSE_TMP/$basename.history
+
+log_user 0
+set timeout 60
+match_max -d 100000
+expect_after {
+    -i $any_spawn_id eof     { exp_continue }
+    -i $any_spawn_id timeout { exit 1 }
+}
+
+proc submit {text} {
+    send -- $text
+    expect -ex $text
+    send -- "\r"
+}
+
+proc wait_for_final_state {job_id} {
+    set waiting_re [format {(?i)\[%s\][^\r\n]*(starting|running)} $job_id]
+    set terminal_re [format {(?i)\[%s\][^\r\n]*(succeeded|completed|failed|cancel+ed)} $job_id]
+    for {set attempt 0} {$attempt < 300} {incr attempt} {
+        submit {\jobs}
+        expect {
+            -re $terminal_re {
+                set state $expect_out(1,string)
+                expect ":) "
+                return $state
+            }
+            -re $waiting_re {
+                expect ":) "
+                after 100
+            }
+        }
+    }
+    exit 1
+}
+
+spawn bash -c "source $basedir/../shell_config.sh ; \$CLICKHOUSE_CLIENT_BINARY \$CLICKHOUSE_CLIENT_EXPECT_OPT --history_file=$history_file"
+expect ":) "
+
+# The result is far larger than a pipe buffer, so the replay keeps writing after the pager is gone.
+submit {\bg SELECT number FROM numbers(100000) FORMAT TabSeparatedRaw}
+expect -ex {Background job 1 started}
+expect ":) "
+wait_for_final_state 1
+
+submit {pager head -c 1}
+expect -ex {PAGER set to 'head -c 1'}
+expect ":) "
+submit {\fg 1}
+expect ":) "
+submit {nopager}
+expect -ex {PAGER set to stdout}
+expect ":) "
+
+# The job is still there, and a replay without the pager shows all of it.
+submit {\jobs}
+expect -re {(?i)\[1\][^\r\n]*succeeded}
+expect ":) "
+submit {\fg 1}
+expect -ex "\r\n99999\r\n"
+expect -ex {Background job 1 succeeded}
+expect ":) "
+
+submit {\jobs}
+expect -re {(?i)\[1\][^\r\n]*succeeded} { exit 1 } ":) "
+submit {SELECT 'alive-05449' FORMAT TabSeparatedRaw}
+expect -ex {alive-05449}
+expect ":) "
+send -- "\4"
+expect eof

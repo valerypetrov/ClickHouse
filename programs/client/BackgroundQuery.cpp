@@ -1512,12 +1512,23 @@ BackgroundQueryManager::ForegroundResult BackgroundQueryManager::foreground(
     if (job->worker.joinable())
         job->worker.join();
 
-    bool replayed = job->output.replayTo(output, is_cancelled);
-    output.next();
-    if (replayed)
+    bool replayed = false;
+    try
     {
-        replayed = job->diagnostics.replayTo(diagnostics, is_cancelled);
-        diagnostics.next();
+        replayed = job->output.replayTo(output, is_cancelled);
+        output.next();
+        if (replayed)
+        {
+            replayed = job->diagnostics.replayTo(diagnostics, is_cancelled);
+            diagnostics.next();
+        }
+    }
+    catch (...)
+    {
+        /// A failed write, e.g. to a pager that has exited, keeps the job for another replay.
+        std::lock_guard lock(impl->mutex);
+        impl->jobs.emplace(id, job);
+        throw;
     }
 
     if (!replayed)
