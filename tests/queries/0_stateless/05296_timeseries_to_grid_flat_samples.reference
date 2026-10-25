@@ -18,6 +18,8 @@ merged runs (1 1 1):
 1	1	1
 many series in one state (1 1):
 1	1
+samples outside the buckets (1 1 1 1):
+1	1	1	1
 serialized unsorted state (1):
 1
 serialized big state (1):

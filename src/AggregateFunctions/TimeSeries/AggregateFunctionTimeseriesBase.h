@@ -1309,11 +1309,14 @@ private:
         size_t row_begin,
         size_t row_end) const /// NOLINT
     {
+        /// A window of at least one step leaves no gaps between buckets, so the flat state takes a run across buckets at once.
+        const bool whole_range_at_once = flat_samples && window.value >= grid_step.value;
         size_t i = row_begin;
         while (i < row_end)
         {
             const SampleClass sample_class = classifySample(timestamps[i]);
-            const size_t run = scanSamplesInRange(timestamps + i, row_end - i, sample_class.time_range);
+            const bool in_buckets = whole_range_at_once && sample_class.bucket_index != NO_BUCKET;
+            const size_t run = scanSamplesInRange(timestamps + i, row_end - i, in_buckets ? all_buckets_time_range : sample_class.time_range);
             /// The classified sample is inside its own range, so `run >= 1`; `max` only guards
             /// against an infinite loop.
             const size_t count = std::max<size_t>(run, static_cast<size_t>(1));

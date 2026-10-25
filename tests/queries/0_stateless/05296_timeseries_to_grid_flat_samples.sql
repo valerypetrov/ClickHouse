@@ -96,6 +96,26 @@ SELECT
     (SELECT timeSeriesRateToGrid(1000, 4000, 30, 120)(ts, vs) FROM (SELECT groupArray(toDateTime64(900 + 10 * (number % 310), 3, 'UTC')) AS ts, groupArray(((number * 7) % 1000)::Float64) AS vs FROM (SELECT number FROM numbers(300 * 310) ORDER BY number))) = expected
 SETTINGS max_threads = 1;
 
+-- Samples before and after the buckets, mixed into one unsorted batch after runs across many buckets, are not stored.
+SELECT 'samples outside the buckets (1 1 1 1):';
+SELECT
+    timeSeriesRateToGrid(100, 400, 20, 60)(ts, v) = (SELECT timeSeriesRateToGrid(100, 400, 20, 60)(ts, v) FROM ts_flat),
+    timeSeriesIncreaseToGrid(100, 400, 20, 50)(ts, v) = (SELECT timeSeriesIncreaseToGrid(100, 400, 20, 50)(ts, v) FROM ts_flat),
+    timeSeriesDeltaToGrid(100, 400, 20, 10)(ts, v) = (SELECT timeSeriesDeltaToGrid(100, 400, 20, 10)(ts, v) FROM ts_flat),
+    finalizeAggregation(CAST(CAST(timeSeriesRateToGridState(100, 400, 20, 60)(ts, v) AS String) AS AggregateFunction(timeSeriesRateToGrid(100, 400, 20, 60), DateTime64(3, 'UTC'), Float64)))
+        = (SELECT timeSeriesRateToGrid(100, 400, 20, 60)(ts, v) FROM ts_flat)
+FROM
+(
+    SELECT * FROM
+    (
+        SELECT k, ts, v FROM ts_flat
+        UNION ALL SELECT k, toDateTime64(k % 30, 3, 'UTC'), 1000 FROM ts_flat
+        UNION ALL SELECT k, toDateTime64(500 + k, 3, 'UTC'), 1000 FROM ts_flat
+    )
+    ORDER BY k % 4, v = 1000, k, ts
+)
+SETTINGS max_threads = 1;
+
 -- An unsorted state is written sorted and reads back to the same result.
 SELECT 'serialized unsorted state (1):';
 SELECT finalizeAggregation(CAST(CAST(s AS String) AS AggregateFunction(timeSeriesRateToGrid(100, 400, 20, 60), DateTime64(3, 'UTC'), Float64)))
