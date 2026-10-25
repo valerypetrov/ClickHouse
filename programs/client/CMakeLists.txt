@@ -1,4 +1,5 @@
 set (CLICKHOUSE_CLIENT_SOURCES
+    BackgroundQuery.cpp
     Client.cpp
     FuzzLoop.cpp
 )
@@ -11,6 +12,7 @@ set (CLICKHOUSE_CLIENT_LINK
         clickhouse_common_io
         clickhouse_functions
         clickhouse_parsers
+        clickhouse_table_functions
 )
 
 if (TARGET ch_contrib::jwt-cpp)

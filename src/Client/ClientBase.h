@@ -26,8 +26,9 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
-#include <string_view>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include <Poco/Util/LayeredConfiguration.h>
 
@@ -124,6 +125,10 @@ public:
 protected:
     void runInteractive();
     void runNonInteractive();
+    /// Handles `--dump-schema`, if given, and returns true; otherwise returns false unchanged.
+    bool tryRunDumpSchema();
+    /// Whether stdin is a file, or a pipe or socket that already holds data; an empty one is not waited on.
+    bool stdinHoldsInput() const;
 
     char * argv0 = nullptr;
     String app_name; /// Application name for help messages (e.g., "clickhouse client" or "clickhouse-client")
@@ -264,6 +269,17 @@ protected:
     /// Returns true if query processing was successful.
     bool processQueryText(const String & text);
 
+    /// Lets a concrete interactive client consume remote-only meta-commands before SQL parsing.
+    virtual bool tryProcessInteractiveClientCommand(std::string_view) { return false; }
+    virtual std::span<const std::string_view> getInteractiveClientCommandNames() const { return {}; }
+
+    /// A client whose query is owned by another thread can use this to close the
+    /// race between publishing itself and arming the per-query interrupt handler.
+    virtual bool isQueryCancellationRequested() const { return false; }
+
+    /// Called after format selection and before result bytes are written.
+    virtual void onOutputFormatSelected(std::string_view, bool) { }
+
     void setInsertionTable(const ASTInsertQuery & insert_query);
 
     /// Used to check certain things that are considered unsafe for the embedded client
@@ -276,6 +292,12 @@ protected:
     /// mirroring it into `format` would make it override the `FORMAT` clause of `INSERT` queries
     /// on the input side.
     virtual std::string_view mappedFormatOptionSetting() const { return "output_format"; }
+
+    /// What `--dump-schema` cannot be combined with, as its help names it.
+    virtual std::string_view dumpSchemaConflicts() const
+    {
+        return "`--query`, `--queries-file`, `--external` (including `--scalar`) or input on stdin";
+    }
 
     static std::filesystem::path getHistoryFilePath();
 private:
@@ -324,13 +346,25 @@ private:
 
     void applySettingsFromServerIfNeeded();
 
-    void startKeystrokeInterceptorIfExists();
-    void stopKeystrokeInterceptorIfExists();
-
     /// Execute a query and collect all results as a single string (rows separated by newlines)
     /// Returns empty string on exception
     std::string executeQueryForSingleString(const std::string & query);
     virtual bool supportsLocalMetaCommands() const { return false; }
+
+    /// Gives an interactive client a chance to execute a query on a worker
+    /// that can later be detached without moving a live receive stack.
+    virtual bool tryExecuteDetachableQuery(std::string_view, const ASTPtr &, size_t) { return false; }
+
+    /// Ctrl+B requests detachment; the owning worker acknowledges it at a checkpoint.
+    virtual bool supportsQueryDetachment() const { return false; }
+    virtual void requestQueryDetachment() { }
+    virtual void checkQueryDetachment() { }
+    virtual void onQueryProgress(const Progress &) { }
+    virtual void onQueryProfileEvents() { }
+
+    /// Specialized clients can redirect logs with query output and observe sink resets.
+    virtual std::unique_ptr<WriteBuffer> createDefaultLogsOutputBuffer();
+    virtual void onLogsOutputBufferReset() { }
 
     /// Implements the interactive `help`/`man` meta-command: looks `word` up in `system.documentation`
     /// and renders its embedded documentation, formatted from Markdown, in the terminal. When nothing
@@ -379,6 +413,9 @@ protected:
 
     void initTTYBuffer(ProgressOption progress_option, ProgressOption progress_table_option);
     void initKeystrokeInterceptor();
+    void startKeystrokeInterceptorIfExists();
+    void stopKeystrokeInterceptorIfExists();
+    void replaceOutputBuffer(std::unique_ptr<WriteBuffer> output_buffer_) { std_out = std::move(output_buffer_); }
 
     static String appendSmileyIfNeeded(const String & prompt);
 
@@ -440,6 +477,9 @@ protected:
     bool select_into_file = false; /// If writing result INTO OUTFILE. It affects progress rendering.
     bool select_into_file_and_stdout = false; /// If writing result INTO OUTFILE AND STDOUT. It affects progress rendering.
     bool is_default_format = true; /// false, if format is set in the config or command line.
+    /// true, if the default format was chosen for an interactive terminal by a client that runs in batch mode itself,
+    /// e.g. a background job. Results written INTO OUTFILE then use the same default as in the foreground.
+    bool default_format_is_for_terminal = false;
     std::optional<size_t> insert_format_max_block_size_rows_from_config; /// Max block size in rows when reading INSERT data.
     std::optional<size_t> insert_format_max_block_size_bytes_from_config; /// Max block size in bytes when reading INSERT data.
     std::optional<size_t> insert_format_min_block_size_rows_from_config; /// Min block size in rows when reading INSERT data.
@@ -512,6 +552,10 @@ protected:
     bool progress_table_toggle_enabled = true;
     std::atomic_bool progress_table_toggle_on = false;
     bool need_render_profile_events = true;
+    /// Only an attached worker needs the shorter receive-poll interval.
+    bool poll_for_query_detachment = false;
+    /// Attached workers retain interactive summaries despite batch parsing semantics.
+    bool print_interactive_query_summary = false;
     bool written_first_block = false;
     /// How many rows have been read or written. `processed_rows_from_blocks` does not increment when data does not flow through client,
     /// like with `INSERT ... SELECT`. We can use progress reports by server in that case to track processed rows.
