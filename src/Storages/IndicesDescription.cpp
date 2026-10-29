@@ -1,5 +1,10 @@
+#include <Columns/ColumnConst.h>
+#include <Columns/ColumnSet.h>
 #include <Common/DateLUT.h>
 #include <Common/SipHash.h>
+#include <DataTypes/TimezoneMixin.h>
+#include <DataTypes/TypeTree.h>
+#include <Interpreters/PreparedSets.h>
 #include <Interpreters/Context.h>
 #include <Interpreters/Cache/QueryConditionCache.h>
 #include <Interpreters/ExpressionAnalyzer.h>
@@ -54,6 +59,44 @@ void expandTextIndexTransformAliases(const ASTPtr & arguments, const ColumnsDesc
         {
             ReplaceAliasToExprVisitor::Data data{columns, {}, /*reject_lambda_capture=*/ true};
             ReplaceAliasToExprVisitor{data}.visit(func->arguments->children[1]);
+        }
+    }
+}
+
+/// What `ActionsDAG::updateHash` misses but the writer depends on: the elements of an `IN` set, and the
+/// time zone a `DateTime` without its own was bound to when its type was created, which functions read.
+void hashSetsAndImplicitTimeZones(const ActionsDAG & dag, SipHash & hash)
+{
+    auto hash_time_zones = [&](const IDataType & type)
+    {
+        forEachInTypeTree(type, [&](const IDataType & element)
+        {
+            if (const auto * time_zone = dynamic_cast<const TimezoneMixin *>(&element); time_zone && !time_zone->hasExplicitTimeZone())
+                hash.update(time_zone->getTimeZone().getTimeZone());
+        });
+    };
+
+    for (const auto & node : dag.getNodes())
+    {
+        if (node.type == ActionsDAG::ActionType::FUNCTION)
+        {
+            hash_time_zones(*node.result_type);
+            for (const auto * child : node.children)
+                hash_time_zones(*child->result_type);
+            continue;
+        }
+
+        const IColumn * column = node.column.get();
+        if (const auto * column_const = typeid_cast<const ColumnConst *>(column))
+            column = &column_const->getDataColumn();
+        if (const auto * column_set = typeid_cast<const ColumnSet *>(column))
+        {
+            if (const auto * set = typeid_cast<const FutureSetFromTuple *>(column_set->getData().get()))
+            {
+                const auto set_hash = set->getContentHash();
+                hash.update(set_hash.low64);
+                hash.update(set_hash.high64);
+            }
         }
     }
 }
@@ -269,6 +312,8 @@ IndexDescription IndexDescription::getIndexFromAST(
         identity.update(expression_hash.low64);
         identity.update(expression_hash.high64);
         result.selected_rows_expression->getActionsDAG().updateHash(identity);
+        hashSetsAndImplicitTimeZones(result.where_expression->getActionsDAG(), identity);
+        hashSetsAndImplicitTimeZones(result.selected_rows_expression->getActionsDAG(), identity);
         identity.update(result.granularity);
         result.where_identity = identity.get128();
     }
