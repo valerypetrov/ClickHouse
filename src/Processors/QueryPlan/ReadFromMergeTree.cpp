@@ -3247,7 +3247,7 @@ void collectConjuncts(const ActionsDAG::Node * node, std::unordered_set<const Ac
 /// function of the filter must carry the same captured state (`IFunctionBase::updateHash`) as the function of
 /// the stored condition it is matched to. The stored condition is analysed in the server context, like the writers
 /// do, so this is the state the data was written with. The settings salt is a coarse check of the same, kept first.
-bool hasSameFunctionSemantics(const ActionsDAG::Node * query_node, const MatchedTrees::Matches & matches)
+bool hasSameFunctionSemantics(const ActionsDAG::Node * query_node, const MatchedTrees::Matches & matches, bool compare_captured_state)
 {
     std::unordered_set<const ActionsDAG::Node *> visited;
     std::vector<const ActionsDAG::Node *> stack{query_node};
@@ -3270,6 +3270,9 @@ bool hasSameFunctionSemantics(const ActionsDAG::Node * query_node, const Matched
         if (it == matches.end() || !it->second.node || it->second.node->type != ActionsDAG::ActionType::FUNCTION)
             return false;
 
+        if (!compare_captured_state)
+            continue;
+
         SipHash query_hash;
         SipHash index_hash;
         node->function_base->updateHash(query_hash);
@@ -3284,13 +3287,16 @@ bool hasSameFunctionSemantics(const ActionsDAG::Node * query_node, const Matched
 /// every conjunct of that condition is also a conjunct of the query filter.
 bool filterImpliesIndexCondition(const ActionsDAG & filter_dag, const IndexDescription & index, const Settings & settings, size_t max_set_size_to_compare)
 {
-    if (queryConditionCacheSettingsSalt(settings) != index.where_settings_salt)
-        return false;
+    if (index.where_depends_on_session)
+    {
+        if (queryConditionCacheSettingsSalt(settings) != index.where_settings_salt)
+            return false;
 
-    /// The constants of the stored condition were folded in the time zone it was analysed in: it can be matched
-    /// only by a filter analysed in the same one.
-    if (DateLUT::instance().getTimeZone() != index.where_timezone)
-        return false;
+        /// The constants of the stored condition were folded in the time zone it was analysed in: it can be matched
+        /// only by a filter analysed in the same one.
+        if (DateLUT::instance().getTimeZone() != index.where_timezone)
+            return false;
+    }
 
     std::unordered_set<const ActionsDAG::Node *> index_conjuncts;
     collectConjuncts(&index.where_expression->getActionsDAG().findInOutputs(index.where_column_name), index_conjuncts);
@@ -3303,7 +3309,9 @@ bool filterImpliesIndexCondition(const ActionsDAG & filter_dag, const IndexDescr
     for (const auto * conjunct : filter_conjuncts)
     {
         auto it = matches.find(conjunct);
-        if (it != matches.end() && it->second.node && !it->second.monotonicity && hasSameFunctionSemantics(conjunct, matches))
+        /// The functions of a condition that reads no session state capture nothing that changes their result.
+        if (it != matches.end() && it->second.node && !it->second.monotonicity
+            && hasSameFunctionSemantics(conjunct, matches, /*compare_captured_state=*/ index.where_depends_on_session))
             index_conjuncts.erase(it->second.node);
     }
     return index_conjuncts.empty();

@@ -131,12 +131,13 @@ SELECT 'condition analysed under another time zone than the one a query runs in'
 SET session_timezone = 'Asia/Tokyo';
 CREATE TABLE t_ddl_tz (id UInt64, INDEX idx id TYPE minmax WHERE id = toUnixTimestamp(toDateTime('2024-05-06 00:00:00'))) ENGINE = MergeTree ORDER BY tuple();
 SET session_timezone = '';
--- 1714921200 is what the condition folds to in Tokyo; in the time zone of the server the part is written for a
--- different value, so the stored condition must not be matched by a query in that time zone.
+-- 1714921200 is what the condition folds to in Tokyo, and the part is written for that value. The stored condition
+-- is matched by the folded value, so a query for it in any time zone may use the index.
 INSERT INTO t_ddl_tz VALUES (1714921200);
 SELECT count() FROM t_ddl_tz WHERE id = 1714921200 SETTINGS use_skip_indexes = 0;
 SELECT count() FROM t_ddl_tz WHERE id = 1714921200 SETTINGS use_skip_indexes = 1, use_skip_indexes_on_data_read = 0;
 SELECT count() FROM t_ddl_tz WHERE id = 1714921200 SETTINGS use_skip_indexes = 1, use_skip_indexes_on_data_read = 1;
+SELECT count() FROM t_ddl_tz WHERE id = 1714921200 SETTINGS use_skip_indexes = 1, use_skip_indexes_on_data_read = 0, force_data_skipping_indices = 'idx';
 
 SELECT 'partial minmax index redefined as a set index under the same name';
 CREATE TABLE t_enc (id UInt64, flag UInt8, INDEX idx id TYPE minmax WHERE flag = 1) ENGINE = MergeTree ORDER BY tuple() PARTITION BY intDiv(id, 1000);

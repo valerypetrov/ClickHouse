@@ -67,6 +67,9 @@ struct IndexDescription
     /// a function such as `toDateTime` folds differently under another zone, so the condition can be matched
     /// only by a query that is analysed in the same zone.
     String where_timezone;
+    /// False when the condition and the indexed expressions read no setting and no time zone: the checks of
+    /// the session state above are then not needed to match the condition or to read the index.
+    bool where_depends_on_session = true;
 
     /// True if index is created implicitly using settings:
     /// add_minmax_index_for_numeric_columns, add_minmax_index_for_string_columns, or add_minmax_index_for_temporal_columns

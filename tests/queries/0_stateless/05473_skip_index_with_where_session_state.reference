@@ -1,0 +1,46 @@
+plain condition, other session settings
+Name: i
+Granules: 1/100
+Name: i
+Granules: 1/100
+5
+5
+5
+5
+5
+5
+5
+3
+3
+3
+plain condition, parts written in other time zones
+5
+5
+5
+5
+5
+5
+5
+5
+5
+condition on a DateTime without its own time zone keeps the checks
+24
+24
+24
+24
+indexed expression that reads the time zone
+1
+1
+1
+string compared with a DateTime keeps the checks
+100
+100
+100
+IN set folded in the time zone of the definition
+1
+1
+1
+DateTime column bound to the time zone of the definition
+40
+40
+40

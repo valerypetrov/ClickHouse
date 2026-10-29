@@ -101,6 +101,53 @@ void hashSetsAndImplicitTimeZones(const ActionsDAG & dag, SipHash & hash)
     }
 }
 
+enum class PlainKind : uint8_t
+{
+    None,
+    Number,
+    String,
+};
+
+PlainKind getPlainKind(const DataTypePtr & type)
+{
+    const WhichDataType which(removeNullable(removeLowCardinality(type)));
+    if (which.isNativeNumber())
+        return PlainKind::Number;
+    if (which.isStringOrFixedString())
+        return PlainKind::String;
+    return PlainKind::None;
+}
+
+/// True when every function of `dag` computes its result from its arguments alone, reading no setting and no
+/// time zone. A string compared with a number would be parsed with the format settings, so it does not count.
+bool readsNoSessionState(const ActionsDAG & dag)
+{
+    static const std::unordered_set<std::string_view> plain_functions = {"and", "or", "not", "xor", "equals", "notEquals",
+        "less", "greater", "lessOrEquals", "greaterOrEquals", "in", "notIn", "isNull", "isNotNull"};
+
+    for (const auto & node : dag.getNodes())
+    {
+        if (node.type == ActionsDAG::ActionType::INPUT || node.type == ActionsDAG::ActionType::COLUMN
+            || node.type == ActionsDAG::ActionType::ALIAS)
+            continue;
+        if (node.type != ActionsDAG::ActionType::FUNCTION || !plain_functions.contains(node.function_base->getName()))
+            return false;
+
+        std::optional<PlainKind> arguments_kind;
+        for (const auto * child : node.children)
+        {
+            /// The set of `in` is matched and hashed by its elements.
+            if (WhichDataType(child->result_type).isSet())
+                continue;
+            const auto kind = getPlainKind(child->result_type);
+            if (kind == PlainKind::None || (arguments_kind && *arguments_kind != kind))
+                return false;
+            arguments_kind = kind;
+        }
+    }
+    return true;
+}
+
 }
 
 IndexDescription::IndexDescription(const IndexDescription & other)
@@ -118,6 +165,7 @@ IndexDescription::IndexDescription(const IndexDescription & other)
     , where_settings_salt(other.where_settings_salt)
     , where_identity(other.where_identity)
     , where_timezone(other.where_timezone)
+    , where_depends_on_session(other.where_depends_on_session)
     , is_implicitly_created(other.is_implicitly_created)
     , escape_filenames(other.escape_filenames)
 {
@@ -182,6 +230,7 @@ IndexDescription & IndexDescription::operator=(const IndexDescription & other)
     where_settings_salt = other.where_settings_salt;
     where_identity = other.where_identity;
     where_timezone = other.where_timezone;
+    where_depends_on_session = other.where_depends_on_session;
     is_implicitly_created = other.is_implicitly_created;
     escape_filenames = other.escape_filenames;
     return *this;
@@ -279,6 +328,8 @@ IndexDescription IndexDescription::getIndexFromAST(
 
         /// The functions of the condition capture the global settings, not the ones of the session that defines the index.
         result.where_settings_salt = queryConditionCacheSettingsSalt(context->getGlobalContext()->getSettingsRef());
+        result.where_depends_on_session = !readsNoSessionState(result.where_expression->getActionsDAG())
+            || !readsNoSessionState(result.selected_rows_expression->getActionsDAG());
     }
 
     if (index_type && index_type->arguments)
