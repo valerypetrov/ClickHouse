@@ -123,7 +123,7 @@ PlainKind getPlainKind(const DataTypePtr & type)
 bool readsNoSessionState(const ActionsDAG & dag)
 {
     static const std::unordered_set<std::string_view> plain_functions = {"and", "or", "not", "xor", "equals", "notEquals",
-        "less", "greater", "lessOrEquals", "greaterOrEquals", "in", "notIn", "isNull", "isNotNull"};
+        "less", "greater", "lessOrEquals", "greaterOrEquals", "in", "notIn", "isNull", "isNotNull", "lower", "upper"};
 
     for (const auto & node : dag.getNodes())
     {
@@ -342,14 +342,16 @@ IndexDescription IndexDescription::getIndexFromAST(
 
     if (result.where_expression)
     {
-        /// What the granules of a partial index mean: the condition, the settings it was built with, and how they
+        /// What the granules of a partial index mean: the condition, the settings it may read, and how they
         /// are encoded. A partial index of every type is written to the same kind of file, so a part written for
         /// another type, parameters, indexed expression or granularity must not pass for this index.
         SipHash identity;
         const auto where_hash = result.where_ast->getTreeHash(/*ignore_aliases=*/ true);
         identity.update(where_hash.low64);
         identity.update(where_hash.high64);
-        identity.update(result.where_settings_salt);
+        /// A definition that reads no session state writes the same granules under any settings of the server.
+        if (result.where_depends_on_session)
+            identity.update(result.where_settings_salt);
         /// The analysed condition the writer runs: each step with its result type and the state its function captured.
         result.where_expression->getActionsDAG().updateHash(identity);
         identity.update(result.type);

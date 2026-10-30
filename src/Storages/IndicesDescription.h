@@ -60,12 +60,12 @@ struct IndexDescription
     /// `queryConditionCacheSettingsSalt` of the settings the condition's functions were built with: they decide
     /// what the condition evaluated to when the index was written, and the name and types of a function do not.
     UInt64 where_settings_salt = 0;
-    /// Identity of the condition: its AST and the settings above. Parts of a partial index are written with a
+    /// Identity of the condition: its AST and the settings above if it may read them. Parts of a partial index are written with a
     /// marker that holds it, so granules built for another condition are never read as this one's.
     UInt128 where_identity = 0;
     /// The time zone the condition was analysed in. Constants of the condition are folded during the analysis, and
     /// a function such as `toDateTime` folds differently under another zone, so the condition can be matched
-    /// only by a query that is analysed in the same zone.
+    /// only by a query that is analysed in the same zone, unless it reads no session state (see below).
     String where_timezone;
     /// False when the condition and the indexed expressions read no setting and no time zone: the checks of
     /// the session state above are then not needed to match the condition or to read the index.

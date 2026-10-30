@@ -44,3 +44,16 @@ DateTime column bound to the time zone of the definition
 40
 40
 40
+string compared with a number keeps the checks
+1
+1
+1
+0
+case conversion reads no session state
+5
+5
+5
+5
+10
+10
+10

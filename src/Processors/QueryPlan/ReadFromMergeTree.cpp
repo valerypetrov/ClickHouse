@@ -3246,7 +3246,7 @@ void collectConjuncts(const ActionsDAG::Node * node, std::unordered_set<const Ac
 /// changing its name or type (`JSON_VALUE`, `JSONExtract`). So a filter with a lambda never matches, and each
 /// function of the filter must carry the same captured state (`IFunctionBase::updateHash`) as the function of
 /// the stored condition it is matched to. The stored condition is analysed in the server context, like the writers
-/// do, so this is the state the data was written with. The settings salt is a coarse check of the same, kept first.
+/// do, so this is the state the data was written with. A condition that reads no session state needs neither this nor the salt.
 bool hasSameFunctionSemantics(const ActionsDAG::Node * query_node, const MatchedTrees::Matches & matches, bool compare_captured_state)
 {
     std::unordered_set<const ActionsDAG::Node *> visited;

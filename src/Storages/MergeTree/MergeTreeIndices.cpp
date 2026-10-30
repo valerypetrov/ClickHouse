@@ -470,7 +470,7 @@ String IMergeTreeIndex::getPartialIndexSignature(const IndexDescription & index_
     SipHash hash;
     hash.update(index_description.where_identity);
     /// The condition is evaluated by whichever query or background job writes the part, and the session time
-    /// zone it runs with is not part of the metadata, so it must be recorded to be compared later.
+    /// zone it runs with is not part of the metadata, so it is recorded for a definition that may read it.
     /// The settings of the writing query are not: the writer runs `where_expression`, whose functions were
     /// resolved and built when the index was analysed (`toTime` against `use_legacy_to_time` included), and
     /// `where_identity` already hashes them by name and captured state.

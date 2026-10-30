@@ -1,0 +1,11 @@
+written and read with the same settings
+5
+5
+read after a restart with another setting
+5
+TOO_MANY_ROWS
+5
+5
+rewritten with that setting, read after a restart with the defaults
+5
+TOO_MANY_ROWS

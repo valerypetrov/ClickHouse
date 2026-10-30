@@ -13,6 +13,8 @@ DROP TABLE IF EXISTS t_dep_expr;
 DROP TABLE IF EXISTS t_dep_cmp;
 DROP TABLE IF EXISTS t_set_tz;
 DROP TABLE IF EXISTS t_bound;
+DROP TABLE IF EXISTS t_num_str;
+DROP TABLE IF EXISTS t_case;
 
 SELECT 'plain condition, other session settings';
 CREATE TABLE t_plain (flag UInt8, s String, n Nullable(UInt8), x UInt32,
@@ -115,6 +117,32 @@ SELECT count() FROM t_bound WHERE toHour(ts) = 3 AND x = 1 SETTINGS use_skip_ind
 SELECT count() FROM t_bound WHERE toHour(ts) = 3 AND x = 1 SETTINGS use_skip_indexes = 1;
 SELECT count() FROM t_bound WHERE toHour(ts) = 3 AND x = 1 SETTINGS use_skip_indexes = 1, use_skip_indexes_on_data_read = 1;
 
+SELECT 'string compared with a number keeps the checks';
+-- Row 55 holds the double just below 0.1: only the fast float parser reads the literal as that value.
+CREATE TABLE t_num_str (f Float64, x UInt32, INDEX i x TYPE minmax GRANULARITY 1 WHERE f = '0.1000000000000000055511151231257827021181583404541015625') ENGINE = MergeTree ORDER BY tuple() SETTINGS index_granularity = 10;
+INSERT INTO t_num_str SELECT if(number = 55, reinterpretAsFloat64(toUInt64(4591870180066957721)), 0), intDiv(number, 10) FROM numbers(1000);
+SELECT count() FROM t_num_str WHERE f = '0.1000000000000000055511151231257827021181583404541015625' AND x = 5 SETTINGS use_skip_indexes = 0, precise_float_parsing = 0;
+SELECT count() FROM t_num_str WHERE f = '0.1000000000000000055511151231257827021181583404541015625' AND x = 5 SETTINGS use_skip_indexes = 1, precise_float_parsing = 0;
+SELECT count() FROM t_num_str WHERE f = '0.1000000000000000055511151231257827021181583404541015625' AND x = 5 SETTINGS use_skip_indexes = 1, use_skip_indexes_on_data_read = 1, precise_float_parsing = 0;
+SELECT count() FROM t_num_str WHERE f = '0.1000000000000000055511151231257827021181583404541015625' AND x = 5 SETTINGS force_data_skipping_indices = 'i', precise_float_parsing = 0; -- { serverError INDEX_NOT_USED }
+SELECT count() FROM t_num_str WHERE f = '0.1000000000000000055511151231257827021181583404541015625' AND x = 5 SETTINGS force_data_skipping_indices = 'i', max_rows_to_read = 10;
+
+SELECT 'case conversion reads no session state';
+CREATE TABLE t_case (flag UInt8, s String, x UInt32,
+    INDEX i lower(s) TYPE minmax GRANULARITY 1 WHERE flag = 1,
+    INDEX j x TYPE minmax GRANULARITY 1 WHERE upper(s) = 'K005')
+ENGINE = MergeTree ORDER BY tuple() SETTINGS index_granularity = 10;
+SET session_timezone = 'Pacific/Kiritimati';
+INSERT INTO t_case SELECT number % 2, concat('K', leftPad(toString(intDiv(number, 10)), 3, '0')), intDiv(number, 10) FROM numbers(1000);
+SET session_timezone = '';
+SELECT count() FROM t_case WHERE flag = 1 AND lower(s) = 'k005' SETTINGS use_skip_indexes = 0;
+SELECT count() FROM t_case WHERE flag = 1 AND lower(s) = 'k005' SETTINGS force_data_skipping_indices = 'i', max_rows_to_read = 10;
+SELECT count() FROM t_case WHERE flag = 1 AND lower(s) = 'k005' SETTINGS force_data_skipping_indices = 'i', max_rows_to_read = 10, session_timezone = 'Asia/Tokyo';
+SELECT count() FROM t_case WHERE flag = 1 AND lower(s) = 'k005' SETTINGS force_data_skipping_indices = 'i', max_rows_to_read = 10, function_json_value_return_type_allow_complex = 1;
+SELECT count() FROM t_case WHERE upper(s) = 'K005' AND x = 5 SETTINGS use_skip_indexes = 0;
+SELECT count() FROM t_case WHERE upper(s) = 'K005' AND x = 5 SETTINGS force_data_skipping_indices = 'j', max_rows_to_read = 10;
+SELECT count() FROM t_case WHERE upper(s) = 'K005' AND x = 5 SETTINGS force_data_skipping_indices = 'j', max_rows_to_read = 10, session_timezone = 'Asia/Tokyo';
+
 DROP TABLE t_plain;
 DROP TABLE t_writer;
 DROP TABLE t_dep;
@@ -122,3 +150,5 @@ DROP TABLE t_dep_expr;
 DROP TABLE t_dep_cmp;
 DROP TABLE t_set_tz;
 DROP TABLE t_bound;
+DROP TABLE t_num_str;
+DROP TABLE t_case;
