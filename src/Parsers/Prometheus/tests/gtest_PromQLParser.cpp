@@ -174,6 +174,54 @@ TEST(PromQLParser, SelectorRequiresNonEmptyMatcher)
 }
 
 
+TEST(PromQLParser, InfoLabelSelector)
+{
+    /// The label selector of info() may have only matchers matching the empty string, like in Prometheus.
+    for (const auto * const query : {
+             R"(info(up))",
+             R"(info(up, {data=~".+"}))",
+             R"(info(up, {data=~".*"}))",
+             R"(info(up, {"build_info"}))",
+             R"(info(up, {__name__="build_info", data=~".*"}))",
+             R"(info(up, {data=~".*"} offset 5m))",
+             R"(info(rate(up[5m]), {__name__=~".+_info"}))",
+             R"(info)",
+             R"(info{job="x"})",
+         })
+    {
+        PrometheusQueryTree query_tree;
+        String error_message;
+        size_t error_pos = 0;
+        EXPECT_TRUE(query_tree.tryParse(query, 3, &error_message, &error_pos)) << query << ": " << error_message;
+    }
+
+    for (const auto * const query : {
+             R"(info({job=~".*"}))",
+             R"(info(up, {data=~".*"}, {job=~".*"}))",
+             R"(abs({job=~".*"}))",
+         })
+    {
+        PrometheusQueryTree query_tree;
+        String error_message;
+        size_t error_pos = 0;
+        EXPECT_FALSE(query_tree.tryParse(query, 3, &error_message, &error_pos)) << query;
+        EXPECT_EQ(error_message, "vector selector must contain at least one non-empty matcher") << query;
+    }
+
+    for (const auto * const query : {
+             R"(info(up, target_info))",
+             R"(info(up, target_info{data="x"}))",
+         })
+    {
+        PrometheusQueryTree query_tree;
+        String error_message;
+        size_t error_pos = 0;
+        EXPECT_FALSE(query_tree.tryParse(query, 3, &error_message, &error_pos)) << query;
+        EXPECT_EQ(error_message, "expected label selectors only, got vector selector instead") << query;
+    }
+}
+
+
 TEST(PromQLParser, CaseInsensitiveAggregationOperators)
 {
     EXPECT_EQ(parse("SuM(up)"), R"(

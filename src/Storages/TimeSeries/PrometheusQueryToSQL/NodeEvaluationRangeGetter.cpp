@@ -4,6 +4,7 @@
 #include <DataTypes/DataTypesDecimal.h>
 #include <Storages/TimeSeries/PrometheusQueryEvaluationSettings.h>
 #include <Storages/TimeSeries/PrometheusQueryToSQL/alignTimestampWithStep.h>
+#include <Storages/TimeSeries/PrometheusQueryToSQL/applyFunctionInfo.h>
 
 
 namespace DB::ErrorCodes
@@ -185,6 +186,11 @@ void NodeEvaluationRangeGetter::setWindows()
         {
             /// The following setting may be overwritten later if this instant selector node is a part of a range selector
             /// (see below).
+            node_range.window = instant_selector_window;
+        }
+        else if (node->node_type == NodeType::Function && isFunctionInfo(static_cast<const PrometheusQueryTree::Function *>(node)->function_name))
+        {
+            /// info() looks back for the samples of the info series like an instant selector.
             node_range.window = instant_selector_window;
         }
         else

@@ -29,7 +29,8 @@ namespace
     SQLQueryPiece fromRangeSelector(std::string_view instant_selector_text,
                                     const Node * node,
                                     bool filter_stale_markers,
-                                    ConverterContext & context)
+                                    ConverterContext & context,
+                                    std::optional<std::pair<TimestampType, TimestampType>> time_bounds = {})
     {
         auto node_range = context.node_range_getter.get(node);
         if (node_range.empty())
@@ -88,6 +89,13 @@ namespace
         /// of the table itself, rounding them towards the inside of the range.
         TimestampType min_time = node_range.start_time - node_range.window + 1;
         TimestampType max_time = node_range.end_time;
+        if (time_bounds)
+        {
+            min_time = std::max(min_time, time_bounds->first);
+            max_time = std::min(max_time, time_bounds->second);
+            if (min_time > max_time)
+                return SQLQueryPiece{node, ResultType::RANGE_VECTOR, StoreMethod::EMPTY};
+        }
 
         builder.from_table_function = makeASTFunction(
             "timeSeriesSelector",
@@ -185,9 +193,18 @@ SQLQueryPiece fromSelector(const PrometheusQueryTree::InstantSelector * instant_
 
 SQLQueryPiece fromSelectorSampleTimestamps(const PrometheusQueryTree::InstantSelector * instant_selector_node, ConverterContext & context)
 {
-    auto instant_selector_text = instant_selector_node->toString(*context.promql_tree);
+    return fromSelectorSampleTimestamps(instant_selector_node, instant_selector_node->toString(*context.promql_tree), {}, context);
+}
+
+
+SQLQueryPiece fromSelectorSampleTimestamps(
+    const Node * node,
+    std::string_view instant_selector_text,
+    std::optional<std::pair<TimestampType, TimestampType>> time_bounds,
+    ConverterContext & context)
+{
     auto range_selector = fromRangeSelector(
-        instant_selector_text, instant_selector_node, /* filter_stale_markers = */ false, context);
+        instant_selector_text, node, /* filter_stale_markers = */ false, context, time_bounds);
 
     /// Replaces the value of every sample with its timestamp. Stale markers are kept so that last_over_time() can still
     /// select them and they are turned into absence below, exactly as for a plain instant selector.
@@ -271,7 +288,7 @@ SQLQueryPiece fromSelectorSampleTimestamps(const PrometheusQueryTree::InstantSel
     }
 
     auto vector_grid = applyFunctionOverRange(
-        instant_selector_node, "last_over_time", {std::move(range_selector)}, context);
+        node, "last_over_time", {std::move(range_selector)}, context);
     return replaceStaleMarkersWithNulls(std::move(vector_grid), context);
 }
 

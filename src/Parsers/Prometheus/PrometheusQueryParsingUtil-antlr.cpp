@@ -179,6 +179,9 @@ namespace
         ErrorListener & error_listener;
         std::vector<std::unique_ptr<Node>> nodes;
 
+        /// Set while the second argument of info() is parsed, its label selector may have only empty matchers.
+        bool is_info_label_selector = false;
+
         Node * addNode(std::unique_ptr<Node> new_node)
         {
             return nodes.emplace_back(std::move(new_node)).get();
@@ -498,9 +501,15 @@ namespace
         Node * makeInstantSelector(antlr4_grammars::PromQLParser::InstantSelectorContext * ctx)
         {
             auto new_node = std::make_unique<InstantSelector>();
+            const bool info_label_selector = std::exchange(is_info_label_selector, false);
 
             MatcherList matchers;
             auto * metric_name_ctx = ctx->metricName();
+            if (info_label_selector && metric_name_ctx)
+            {
+                error_listener.setError("expected label selectors only, got vector selector instead", getStartPos(ctx));
+                return nullptr;
+            }
             if (metric_name_ctx)
                 matchers.push_back(getMatcherForMetricName(metric_name_ctx));
 
@@ -530,7 +539,7 @@ namespace
                 }
             }
 
-            if (!validateSelectorHasNonEmptyMatcher(matchers, getStartPos(ctx)))
+            if (!info_label_selector && !validateSelectorHasNonEmptyMatcher(matchers, getStartPos(ctx)))
                 return nullptr;
 
             new_node->matchers = std::move(matchers);
@@ -1042,7 +1051,9 @@ namespace
             antlr4_grammars::PromQLParser::ParameterContext * parameter_ctx = nullptr;
             for (size_t i = 0; (parameter_ctx = ctx->parameter(i)) != nullptr; ++i)
             {
+                is_info_label_selector = (i == 1) && ctx->FUNCTION() && (getText(ctx->FUNCTION()) == "info");
                 Node * argument = makeNode(parameter_ctx);
+                is_info_label_selector = false;
                 if (!argument)
                 {
                     chassert(error_listener.hasError());
