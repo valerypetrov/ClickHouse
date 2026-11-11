@@ -5,6 +5,7 @@
 #include <iterator>
 #include <limits>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include <absl/container/inlined_vector.h>
@@ -13,6 +14,7 @@
 
 #include <Common/AllocatorWithMemoryTracking.h>
 #include <Common/Exception.h>
+#include <Common/PODArray.h>
 #include <Common/VectorWithMemoryTracking.h>
 #include <IO/ReadHelpers.h>
 #include <IO/WriteHelpers.h>
@@ -106,7 +108,7 @@ public:
 
         if (buffer.empty())
         {
-            buffer = other.buffer;
+            buffer.assign(other.buffer.begin(), other.buffer.end());
             unsorted_begin = other.unsorted_begin;
             sort();
             return;
@@ -243,10 +245,13 @@ private:
     static constexpr size_t PARTITION_SORT_GROUP_SIZE = 8;
 
     /// Some buckets hold a single sample - the inline capacity of 1 keeps it in the state itself with no heap allocation.
-    using Buffer = absl::InlinedVector<
+    using BucketBuffer = absl::InlinedVector<
         std::pair<TimestampType, ValueType>,
         /* N = */ 1,
         AllocatorWithMemoryTracking<std::pair<TimestampType, ValueType>>>;
+    /// A whole state uses `PODArray`: it does not zero new memory and can grow in place.
+    using StateBuffer = PODArray<Sample, 4 * sizeof(Sample), Allocator<false>>;
+    using Buffer = std::conditional_t<compacting, StateBuffer, BucketBuffer>;
 
     static void writeSamples(const Buffer & samples, WriteBuffer & buf)
     {
@@ -592,7 +597,7 @@ private:
                 return sorted_buffer;
             }
         }
-        sorted_buffer = buffer;
+        sorted_buffer.assign(buffer.begin(), buffer.end());
         sortBuffer(sorted_buffer, unsorted_begin);
         return sorted_buffer;
     }
