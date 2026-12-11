@@ -86,9 +86,9 @@ public:
     const ActionsDAG::Node * copyColumn(const String & name) { return resolve(0, name); }
 
     /// The reader finds the columns of the PREWHERE by name, so a new node must not take a name in use.
-    bool isNewName(const String & name) const { return !hasNodeNamed(target, name) && isNewNameForRead(name); }
+    [[nodiscard]] bool isNewName(const String & name) const { return !hasNodeNamed(target, name) && isNewNameForRead(name); }
 
-    bool isNewNameForRead(const String & name) const
+    [[nodiscard]] bool isNewNameForRead(const String & name) const
     {
         const auto & read_columns = read_step.getAllColumnNames();
         return !read_step.getOutputHeader()->has(name) && std::ranges::find(read_columns, name) == read_columns.end();

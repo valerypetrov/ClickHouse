@@ -19,14 +19,14 @@ public:
         size_t k_,
         TopKThresholdTrackerPtr threshold_tracker_);
 
-    String getName() const override { return "TopKByAggregateBound"; }
+    [[nodiscard]] String getName() const override { return "TopKByAggregateBound"; }
 
     void transformPipeline(QueryPipelineBuilder & pipeline, const BuildQueryPipelineSettings &) override;
 
     void describeActions(JSONBuilder::JSONMap & map) const override;
     void describeActions(FormatSettings & settings) const override;
 
-    QueryPlanStepPtr clone() const override;
+    [[nodiscard]] QueryPlanStepPtr clone() const override;
 
 private:
     void updateOutputHeader() override { output_header = input_headers.front(); }

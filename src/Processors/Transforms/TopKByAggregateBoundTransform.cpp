@@ -117,7 +117,7 @@ public:
     }
 
 private:
-    bool better(Value lhs, Value rhs) const { return ascending ? lhs < rhs : lhs > rhs; }
+    [[nodiscard]] bool better(Value lhs, Value rhs) const { return ascending ? lhs < rhs : lhs > rhs; }
 
     static Value toValue(const ValueType & value)
     {
@@ -154,7 +154,7 @@ private:
     }
 
     /// A row that is not better than the tighter of the local and the published bound changes neither.
-    std::optional<Value> currentLimit() const
+    [[nodiscard]] std::optional<Value> currentLimit() const
     {
         if (heap.size() < k)
             return shared_bound;
