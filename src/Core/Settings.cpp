@@ -2584,6 +2584,17 @@ Possible values:
 - 1 — Enabled.
 )", 0, \
         {"26.10", false, true, "New setting: `GROUP BY key [ORDER BY key] LIMIT n` publishes the top-K heap boundary to the `MergeTree` reading step, which filters rows and skips granules by it. `compatibility` below 26.10 disables it."}) \
+    DECLARE(Bool, enable_group_by_top_k_by_aggregate_dynamic_filtering, true, R"(
+For `GROUP BY keys ORDER BY min(x) LIMIT n` (and `ORDER BY max(x) DESC`) over a `MergeTree` table: the aggregation keeps the smallest `x` of `n` distinct groups seen so far, and the largest of these values is a bound that the groups of the result do not exceed. The reading step then drops the rows whose `x` is greater than the bound in `PREWHERE`, before the other columns are read. When `x` is a column of the primary key, the granules whose rows all lie beyond the bound are skipped as well. Rows equal to the bound are kept.
+
+With `OFFSET m`, the bound is taken over `n + m` groups. Applies when every aggregate is `min(x)` (`max(x)` for `DESC`) or `argMin(y, x)` (`argMax(y, x)`) with a `y` that is not `Nullable`, and `x` is an integer, date, date and time or decimal of up to 64 bits that is not `Nullable`, computed by functions that cannot throw. It is not applied with `HAVING`, `WITH TOTALS`, `ROLLUP`, `CUBE`, `GROUPING SETS`, `LIMIT BY`, `WITH FILL`, `LIMIT WITH TIES`, a second `ORDER BY` column, grouping keys of floating point, `Map` or runtime-typed (`Dynamic`, `Variant`, `JSON`) types, `FINAL`, parallel replicas, distributed or serialized query plans, and when `n + m` exceeds [query_plan_max_limit_for_top_k_optimization](#query_plan_max_limit_for_top_k_optimization).
+
+Possible values:
+
+- 0 — Disabled.
+- 1 — Enabled.
+)", 0, \
+        {"26.12", false, true, "New setting: `GROUP BY ... ORDER BY min(x) LIMIT n` filters the rows of a `MergeTree` read by the bound of the top groups seen so far. previous_value=false so `compatibility` with versions before 26.12 disables it."}) \
     DECLARE(UInt64, query_plan_max_limit_for_top_k_optimization, 1000, R"(Control maximum limit value that allows to evaluate query plan for TopK optimization by using minmax skip index and dynamic threshold filtering. If zero, there is no limit.
 
 This setting also controls the behavior of [enable_group_by_top_k_optimization](#enable_group_by_top_k_optimization).

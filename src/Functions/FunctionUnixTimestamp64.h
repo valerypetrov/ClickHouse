@@ -117,6 +117,12 @@ public:
     [[nodiscard]] bool isSuitableForShortCircuitArgumentsExecution(const DataTypesWithConstInfo & /*arguments*/) const override { return false; }
     [[nodiscard]] bool useDefaultImplementationForConstants() const override { return true; }
 
+    /// It copies an integer of a type `executeImpl` takes and reads the timezone only from the argument types.
+    [[nodiscard]] std::optional<bool> canThrowIfKnown(const DataTypesWithConstInfo & arguments) const override
+    {
+        return arguments.empty() || !isNativeInteger(arguments[0].type);
+    }
+
     /// Not declarative: the timezone argument's constness requirement is
     /// gated by the `allow_nonconst_timezone_arguments` setting, which the DSL
     /// cannot express. With the setting enabled, a non-constant timezone is

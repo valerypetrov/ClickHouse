@@ -1,0 +1,20 @@
+<test>
+    <!-- `GROUP BY key ORDER BY min(x) LIMIT n` filters the read by the bound of the top groups seen so far. Queries 1 to 3
+         have a selective bound. Query 4 keeps most rows, as the bound is the smallest value. Query 5 has fewer groups than
+         the limit, so there is no bound. -->
+    <substitutions>
+        <substitution>
+            <name>enabled</name>
+            <values>
+                <value>0</value>
+                <value>1</value>
+            </values>
+        </substitution>
+    </substitutions>
+
+    <query>SELECT UserID, min(EventTime) AS m FROM hits_100m_single GROUP BY UserID ORDER BY m LIMIT 10 SETTINGS enable_group_by_top_k_by_aggregate_dynamic_filtering = {enabled} FORMAT Null</query>
+    <query>SELECT UserID, max(EventTime) AS m FROM hits_100m_single GROUP BY UserID ORDER BY m DESC LIMIT 10 SETTINGS enable_group_by_top_k_by_aggregate_dynamic_filtering = {enabled} FORMAT Null</query>
+    <query>SELECT URL, min(EventTime) AS m FROM hits_10m_single GROUP BY URL ORDER BY m LIMIT 10 SETTINGS enable_group_by_top_k_by_aggregate_dynamic_filtering = {enabled} FORMAT Null</query>
+    <query>SELECT UserID, min(IsRefresh) AS m FROM hits_100m_single GROUP BY UserID ORDER BY m LIMIT 10 SETTINGS enable_group_by_top_k_by_aggregate_dynamic_filtering = {enabled} FORMAT Null</query>
+    <query>SELECT SearchEngineID, min(EventTime) AS m FROM hits_100m_single GROUP BY SearchEngineID ORDER BY m LIMIT 100 SETTINGS enable_group_by_top_k_by_aggregate_dynamic_filtering = {enabled} FORMAT Null</query>
+</test>

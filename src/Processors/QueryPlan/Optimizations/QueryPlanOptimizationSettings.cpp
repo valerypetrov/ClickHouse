@@ -48,6 +48,7 @@ namespace Setting
     extern const SettingsBool serialize_query_plan;
     extern const SettingsBool enable_group_by_top_k_optimization;
     extern const SettingsBool enable_group_by_top_k_dynamic_filtering;
+    extern const SettingsBool enable_group_by_top_k_by_aggregate_dynamic_filtering;
     extern const SettingsUInt64 group_by_top_k_optimization_observation_rows;
     extern const SettingsUInt64 distributed_group_by_top_k;
     extern const SettingsUInt64 max_rows_to_group_by;
@@ -306,6 +307,8 @@ QueryPlanOptimizationSettings::QueryPlanOptimizationSettings(
     top_k_optimization_shared_boundary = from[Setting::group_by_top_k_optimization_shared_boundary];
     max_rows_to_group_by = from[Setting::max_rows_to_group_by];
     enable_group_by_top_k_dynamic_filtering = from[Setting::enable_group_by_top_k_dynamic_filtering];
+    enable_group_by_top_k_by_aggregate_dynamic_filtering
+        = from[Setting::query_plan_enable_optimizations] && from[Setting::enable_group_by_top_k_by_aggregate_dynamic_filtering];
     top_k_through_join = from[Setting::query_plan_enable_optimizations] && from[Setting::query_plan_top_k_through_join];
     top_k_through_array_join = from[Setting::query_plan_enable_optimizations] && from[Setting::query_plan_top_k_through_array_join];
     min_max_from_files = from[Setting::query_plan_enable_optimizations] && from[Setting::optimize_min_max_from_files];

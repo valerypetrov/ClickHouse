@@ -1111,6 +1111,10 @@ void optimizeTreeSecondPass(
             stack, root, [&](auto & frame_node) { tryPushHavingPrefilterIntoAggregation(&frame_node, nodes, extra_settings); });
     }
 
+    /// Behind the GROUP BY top-K pass, whose `top_k` it refuses, and for the same reasons as that pass.
+    if (optimization_settings.enable_group_by_top_k_by_aggregate_dynamic_filtering)
+        traverseQueryPlan(stack, root, [&](auto & frame_node) { tryOptimizeGroupByTopKByAggregate(&frame_node, nodes, extra_settings); });
+
     /// After every pass that changes the plan, so that the plan it measures and switches is the settled one.
     considerEnablingParallelReplicas(optimization_settings, root, query_plan);
 

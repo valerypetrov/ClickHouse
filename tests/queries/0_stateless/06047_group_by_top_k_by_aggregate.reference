@@ -1,0 +1,81 @@
+min
+0	-50000
+679	-49999
+358	-49998
+37	-49997
+716	-49996
+max descending
+321	49999
+642	49998
+963	49997
+284	49996
+605	49995
+offset
+716	-49996
+395	-49995
+74	-49994
+argMin
+0	-50000	0
+79	-49999	679
+58	-49998	358
+expression
+0	2023-11-14 22:13:20.000000
+679	2023-11-14 22:13:20.000001
+358	2023-11-14 22:13:20.000002
+where
+716	-49996
+74	-49994
+753	-49993
+two keys
+0	00	-50000
+0	67	-49999
+1	35	-49998
+ties: the values are known
+0	97
+1	53
+1
+empty
+the same results without the optimization
+1
+plan
+1
+1
+1
+not applied
+count	0
+max ascending	0
+another min	0
+HAVING	0
+WITH TOTALS	0
+ROLLUP	0
+second sort column	0
+WITH TIES	0
+LIMIT BY	0
+Nullable	0
+Float64	0
+Float64 key	0
+Nullable argMin	0
+may throw	0
+disabled	0
+a filter that may throw is evaluated after the WHERE
+1	-49081
+2	-24581
+3	-16414
+FINAL
+0	1000
+1	1001
+2	1002
+0
+lightweight delete
+358	-49998
+37	-49997
+716	-49996
+primary key
+0	0
+79	1
+58	2
+0	0
+79	1
+58	2
+fewer rows are read
+1
